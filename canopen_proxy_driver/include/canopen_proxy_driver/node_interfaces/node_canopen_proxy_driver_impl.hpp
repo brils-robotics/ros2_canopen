@@ -41,7 +41,7 @@ void NodeCanopenProxyDriver<rclcpp::Node>::init(bool called_from_base)
     std::string(this->node_->get_name()).append("/tpdo").c_str(), 10,
     std::bind(&NodeCanopenProxyDriver<rclcpp::Node>::on_tpdo, this, std::placeholders::_1));
 
-  rpdo_publisher = this->node_->create_publisher<canopen_interfaces::msg::COData>(
+  rpdo_publisher = this->node_->create_publisher<canopen_interfaces::msg::CODataArray>(
     std::string(this->node_->get_name()).append("/rpdo").c_str(), 10);
 
   nmt_state_reset_service = this->node_->create_service<std_srvs::srv::Trigger>(
@@ -80,7 +80,7 @@ void NodeCanopenProxyDriver<rclcpp_lifecycle::LifecycleNode>::init(bool called_f
       &NodeCanopenProxyDriver<rclcpp_lifecycle::LifecycleNode>::on_tpdo, this,
       std::placeholders::_1));
 
-  rpdo_publisher = this->node_->create_publisher<canopen_interfaces::msg::COData>(
+  rpdo_publisher = this->node_->create_publisher<canopen_interfaces::msg::CODataArray>(
     std::string(this->node_->get_name()).append("/rpdo").c_str(), 10);
 
   nmt_state_reset_service = this->node_->create_service<std_srvs::srv::Trigger>(
@@ -109,33 +109,13 @@ void NodeCanopenProxyDriver<rclcpp_lifecycle::LifecycleNode>::init(bool called_f
 }
 
 template <class NODETYPE>
-void NodeCanopenProxyDriver<NODETYPE>::configure(bool called_from_base)
-{
-  NodeCanopenBaseDriver<NODETYPE>::configure(called_from_base);
-
-  const YAML::Node mode_entry = this->config_["rpdo_publish"];
-  const std::string mode = mode_entry ? mode_entry.template as<std::string>() : "single";
-  if (mode == "batch")
-  {
-    rpdo_batch_publisher =
-      this->node_->template create_publisher<canopen_interfaces::msg::CODataArray>(
-        std::string(this->node_->get_name()).append("/rpdo_batch"), 10);
-    rpdo_publisher.reset();
-  }
-  else if (mode != "single")
-  {
-    throw DriverException("Configure: rpdo_publish must be 'single' or 'batch', got '" + mode + "'");
-  }
-}
-
-template <class NODETYPE>
 void NodeCanopenProxyDriver<NODETYPE>::poll_timer_callback()
 {
   NodeCanopenBaseDriver<NODETYPE>::poll_timer_callback();
-  if (rpdo_batch_publisher && !rpdo_batch_.data.empty())
+  if (!rpdo_message_.data.empty())
   {
-    rpdo_batch_publisher->publish(rpdo_batch_);
-    rpdo_batch_.data.clear();
+    rpdo_publisher->publish(rpdo_message_);
+    rpdo_message_.data.clear();
   }
 }
 
@@ -234,14 +214,7 @@ void NodeCanopenProxyDriver<NODETYPE>::on_rpdo(ros2_canopen::COData d)
     message.index = d.index_;
     message.subindex = d.subindex_;
     message.data = d.data_;
-    if (rpdo_batch_publisher)
-    {
-      rpdo_batch_.data.push_back(message);
-    }
-    else
-    {
-      rpdo_publisher->publish(message);
-    }
+    rpdo_message_.data.push_back(message);
   }
 }
 
