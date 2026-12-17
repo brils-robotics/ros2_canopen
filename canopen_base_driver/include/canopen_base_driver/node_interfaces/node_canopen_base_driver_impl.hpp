@@ -155,8 +155,7 @@ void NodeCanopenBaseDriver<rclcpp::Node>::configure(bool called_from_base)
       period_ms_ = 10;
     }
     // Lifecycle drivers are configured after the container loaded them and keep their own timer.
-    const YAML::Node shared_poll_entry = this->config_["shared_poll"];
-    shared_poll_ = shared_poll_entry && shared_poll_entry.as<bool>() && period_ms_ > 0;
+    shared_poll_ = polling_ && period_ms_ > 0;
   }
 
   // Diagnostic components

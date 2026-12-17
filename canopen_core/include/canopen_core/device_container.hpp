@@ -291,7 +291,7 @@ protected:
   rclcpp::Service<canopen_interfaces::srv::CONode>::SharedPtr
     init_driver_service_;                        ///< Service object for init_driver service
   rclcpp::CallbackGroup::SharedPtr client_cbg_;  ///< Callback group for services
-  SharedPoller shared_poller_{*this};  ///< Polls the drivers configured with `shared_poll: true`
+  SharedPoller shared_poller_{*this};  ///< Polls all non-lifecycle drivers
 
   /**
    * @brief Set the ROS executor object

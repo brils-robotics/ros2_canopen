@@ -144,9 +144,9 @@ protected:
   std::unique_ptr<PollableProxyDriver> driver_;
 };
 
-TEST_F(ProxyDriverConfigTest, DriverPollsOnItsOwnByDefault)
+TEST_F(ProxyDriverConfigTest, EventModeDriverIsNotPolledByTheContainer)
 {
-  configure("");
+  configure("polling: false\n");
   EXPECT_EQ(interface().shared_poll_period_ms(), 0u);
 }
 
@@ -181,7 +181,7 @@ TEST_F(ProxyDriverConfigTest, PublishesOnePollCycleAsOneMessageInOrder)
 
 TEST_F(ProxyDriverConfigTest, SharedPollReportsItsPeriodAndOnlyPollsWhileActive)
 {
-  configure("period: 20\nshared_poll: true\n");
+  configure("period: 20\n");
   EXPECT_EQ(interface().shared_poll_period_ms(), 20u);
   EXPECT_NO_THROW(interface().shared_poll());  // Inactive: the queues do not exist yet.
 
