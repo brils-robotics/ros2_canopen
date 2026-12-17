@@ -25,6 +25,7 @@
 #include "canopen_core/driver_node.hpp"
 #include "canopen_core/lifecycle_manager.hpp"
 #include "canopen_core/master_node.hpp"
+#include "canopen_core/shared_poller.hpp"
 #include "canopen_interfaces/srv/co_node.hpp"
 #include "rcl_interfaces/srv/set_parameters.hpp"
 
@@ -151,6 +152,7 @@ public:
    */
   virtual void shutdown()
   {
+    shared_poller_.stop();
     for (auto it = registered_drivers_.begin(); it != registered_drivers_.end(); ++it)
     {
       try
@@ -289,6 +291,7 @@ protected:
   rclcpp::Service<canopen_interfaces::srv::CONode>::SharedPtr
     init_driver_service_;                        ///< Service object for init_driver service
   rclcpp::CallbackGroup::SharedPtr client_cbg_;  ///< Callback group for services
+  SharedPoller shared_poller_{*this};  ///< Polls the drivers configured with `shared_poll: true`
 
   /**
    * @brief Set the ROS executor object

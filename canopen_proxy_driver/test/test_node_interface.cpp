@@ -144,11 +144,12 @@ protected:
   std::unique_ptr<PollableProxyDriver> driver_;
 };
 
-TEST_F(ProxyDriverConfigTest, DefaultsKeepOneMessagePerObject)
+TEST_F(ProxyDriverConfigTest, DefaultsKeepOneMessagePerObjectAndOwnTimer)
 {
   configure("");
   EXPECT_EQ(node_->count_publishers("/motor/rpdo"), 1u);
   EXPECT_EQ(node_->count_publishers("/motor/rpdo_batch"), 0u);
+  EXPECT_EQ(interface().shared_poll_period_ms(), 0u);
 
   std::vector<uint16_t> received;
   auto sub = node_->create_subscription<canopen_interfaces::msg::COData>(
@@ -196,4 +197,21 @@ TEST_F(ProxyDriverConfigTest, BatchPublishesOnePollCycleAsOneMessageInOrder)
 TEST_F(ProxyDriverConfigTest, UnknownPublishModeIsRejected)
 {
   EXPECT_THROW(configure("rpdo_publish: bundle\n"), ros2_canopen::DriverException);
+}
+
+TEST_F(ProxyDriverConfigTest, SharedPollReportsItsPeriodAndOnlyPollsWhileActive)
+{
+  configure("period: 20\nshared_poll: true\nrpdo_publish: batch\n");
+  EXPECT_EQ(interface().shared_poll_period_ms(), 20u);
+  EXPECT_NO_THROW(interface().shared_poll());  // Inactive: the queues do not exist yet.
+
+  int messages = 0;
+  auto sub = node_->create_subscription<canopen_interfaces::msg::CODataArray>(
+    "/motor/rpdo_batch", 10,
+    [&messages](const canopen_interfaces::msg::CODataArray &) { ++messages; });
+  driver_->make_active();
+  spin_until([&sub]() { return sub->get_publisher_count() == 1; });
+  driver_->receive(0x6041, 1);
+  interface().shared_poll();
+  spin_until([&messages]() { return messages == 1; });
 }
