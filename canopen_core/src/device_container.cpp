@@ -31,6 +31,23 @@ bool DeviceContainer::init_driver(uint16_t node_id)
   return true;
 }
 
+namespace
+{
+/// Bus config `parameter_services: false` drops the six ROS parameter services of the node.
+bool parameter_services_enabled(const std::vector<rclcpp::Parameter> & params)
+{
+  for (const auto & param : params)
+  {
+    if (param.get_name() == "config")
+    {
+      const YAML::Node entry = YAML::Load(param.as_string())["parameter_services"];
+      return !entry || entry.as<bool>();
+    }
+  }
+  return true;
+}
+}  // namespace
+
 bool DeviceContainer::load_component(
   const std::string package_name, const std::string driver_name, const uint16_t node_id,
   const std::string node_name, std::vector<rclcpp::Parameter> & params,
@@ -76,6 +93,7 @@ bool DeviceContainer::load_component(
       }
       opts.arguments(remap_rules);
       opts.parameter_overrides(params);
+      opts.start_parameter_services(parameter_services_enabled(params));
 
       try
       {
@@ -332,7 +350,13 @@ bool DeviceContainer::load_drivers()
         return false;
       }
       add_node_to_executor(registered_drivers_[node_id.value()]->get_node_base_interface());
-      registered_drivers_[node_id.value()]->init();
+      auto driver = registered_drivers_[node_id.value()];
+      driver->init();
+      auto driver_interface = driver->get_node_canopen_driver_interface();
+      if (const uint32_t period_ms = driver_interface->shared_poll_period_ms(); period_ms > 0)
+      {
+        shared_poller_.add(period_ms, [driver_interface]() { driver_interface->shared_poll(); });
+      }
     }
   }
   return true;
