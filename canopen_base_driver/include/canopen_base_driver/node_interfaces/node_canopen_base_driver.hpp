@@ -47,8 +47,6 @@ protected:
   int sdo_timeout_ms_;
   int boot_timeout_ms_;
   bool polling_;
-  bool shared_poll_ = false;      ///< The device container polls instead of an own timer.
-  std::mutex shared_poll_mutex_;  ///< Keeps remove_from_master() out of a running shared poll.
 
   // nmt state callback
   std::function<void(canopen::NmtState, uint8_t)> nmt_state_cb_;
@@ -68,6 +66,14 @@ protected:
   std::shared_ptr<DiagnosticsCollector> diagnostic_collector_;
 
   virtual void poll_timer_callback();
+
+  /**
+   * @brief Whether a poll cycle does SDO transfers
+   *
+   * Asked once the driver was added to the master. SDO transfers would block the CANopen event
+   * loop, so such a driver is polled from a ROS timer even if the config sets `polling: false`.
+   */
+  virtual bool poll_uses_sdo() { return false; }
   void nmt_listener();
   // Destroys the Lely driver on the event loop; false if that timed out.
   bool remove_lely_driver();
@@ -108,10 +114,6 @@ public:
   virtual void add_to_master();
 
   virtual void remove_from_master();
-
-  uint32_t shared_poll_period_ms() const override { return shared_poll_ ? period_ms_ : 0; }
-
-  void shared_poll() override;
 
   /**
    * @brief Register a callback for NMT state change

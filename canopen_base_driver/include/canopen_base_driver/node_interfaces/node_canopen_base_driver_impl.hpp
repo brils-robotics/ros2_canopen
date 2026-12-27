@@ -56,17 +56,15 @@ void NodeCanopenBaseDriver<rclcpp_lifecycle::LifecycleNode>::configure(bool call
     RCLCPP_WARN(this->node_->get_logger(), "Could not read polling from config, setting to true.");
     polling_ = true;
   }
-  if (polling_)
+  // Also needed with `polling: false`, activate() may have to use the timer nevertheless.
+  try
   {
-    try
-    {
-      period_ms_ = this->config_["period"].as<std::uint32_t>();
-    }
-    catch (...)
-    {
-      RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
-      period_ms_ = 10;
-    }
+    period_ms_ = this->config_["period"].as<std::uint32_t>();
+  }
+  catch (...)
+  {
+    RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
+    period_ms_ = 10;
   }
 
   // Diagnostic components
@@ -143,19 +141,15 @@ void NodeCanopenBaseDriver<rclcpp::Node>::configure(bool called_from_base)
     RCLCPP_WARN(this->node_->get_logger(), "Could not read polling from config, setting to true.");
     polling_ = true;
   }
-  if (polling_)
+  // Also needed with `polling: false`, activate() may have to use the timer nevertheless.
+  try
   {
-    try
-    {
-      period_ms_ = this->config_["period"].as<std::uint32_t>();
-    }
-    catch (...)
-    {
-      RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
-      period_ms_ = 10;
-    }
-    // Lifecycle drivers are configured after the container loaded them and keep their own timer.
-    shared_poll_ = polling_ && period_ms_ > 0;
+    period_ms_ = this->config_["period"].as<std::uint32_t>();
+  }
+  catch (...)
+  {
+    RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
+    period_ms_ = 10;
   }
 
   // Diagnostic components
@@ -216,11 +210,14 @@ void NodeCanopenBaseDriver<NODETYPE>::activate(bool called_from_base)
     std::thread(std::bind(&NodeCanopenBaseDriver<NODETYPE>::nmt_listener, this));
   emcy_queue_ = this->lely_driver_->get_emcy_queue();
   rpdo_queue_ = this->lely_driver_->get_rpdo_queue();
-  if (shared_poll_)
+  if (!polling_ && poll_uses_sdo())
   {
-    RCLCPP_INFO(this->node_->get_logger(), "Starting with shared polling mode.");
+    RCLCPP_WARN(
+      this->node_->get_logger(),
+      "Ignoring 'polling: false', it needs all cyclic objects to be mapped to PDOs.");
+    polling_ = true;
   }
-  else if (polling_)
+  if (polling_)
   {
     RCLCPP_INFO(this->node_->get_logger(), "Starting with polling mode.");
     poll_timer_ = this->node_->create_wall_timer(
@@ -365,8 +362,6 @@ void NodeCanopenBaseDriver<NODETYPE>::add_to_master()
 template <class NODETYPE>
 void NodeCanopenBaseDriver<NODETYPE>::remove_from_master()
 {
-  // activated_ is already false, so no further shared poll starts once the running one is done.
-  std::scoped_lock<std::mutex> poll_lock(this->shared_poll_mutex_);
   if (!remove_lely_driver())
   {
     throw DriverException("remove_from_master: removing timed out");
@@ -491,16 +486,6 @@ void NodeCanopenBaseDriver<NODETYPE>::rdpo_listener()
     }
   }
 }
-template <class NODETYPE>
-void NodeCanopenBaseDriver<NODETYPE>::shared_poll()
-{
-  std::scoped_lock<std::mutex> lock(this->shared_poll_mutex_);
-  if (this->activated_.load())
-  {
-    poll_timer_callback();
-  }
-}
-
 template <class NODETYPE>
 void NodeCanopenBaseDriver<NODETYPE>::poll_timer_callback()
 {

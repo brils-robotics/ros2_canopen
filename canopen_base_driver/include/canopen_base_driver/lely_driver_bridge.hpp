@@ -444,6 +444,22 @@ public:
   }
 
   /**
+   * @brief Check whether an object is mapped into one of the device's RPDOs.
+   *
+   * @ref universal_set_value writes such objects by PDO instead of doing a blocking SDO download.
+   */
+  bool is_rpdo_mapped(uint16_t idx, uint8_t subidx) const
+  {
+    auto object = this->pdo_map_->find(idx);
+    if (object == this->pdo_map_->end())
+    {
+      return false;
+    }
+    auto entry = object->second.find(subidx);
+    return entry != object->second.end() && entry->second.is_rpdo;
+  }
+
+  /**
    * @brief Asynchronous SDO Write
    *
    * Writes the data passed to the function via SDO to
@@ -861,17 +877,7 @@ public:
   template <typename T>
   void universal_set_value(uint16_t index, uint8_t subindex, T value)
   {
-    bool is_rpdo = false;
-    if (this->pdo_map_->find(index) != this->pdo_map_->end())
-    {
-      auto object = this->pdo_map_->at(index);
-      if (object.find(subindex) != object.end())
-      {
-        auto entry = object.at(subindex);
-        is_rpdo = entry.is_rpdo;
-      }
-    }
-    if (is_rpdo)
+    if (is_rpdo_mapped(index, subindex))
     {
       if (!pdo_output_enabled_.load())
       {

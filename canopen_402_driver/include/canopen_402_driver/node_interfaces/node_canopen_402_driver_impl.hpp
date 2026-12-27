@@ -503,6 +503,24 @@ void NodeCanopen402Driver<NODETYPE>::poll_timer_callback()
 }
 
 template <class NODETYPE>
+bool NodeCanopen402Driver<NODETYPE>::poll_uses_sdo()
+{
+  bool uses_sdo = false;
+  for (const auto & ch : channels_)
+  {
+    if (!ch.motor) continue;
+    for (const uint16_t index :
+         cyclic_sdo_objects(*this->lely_driver_, ch.motor->get_channel_index(0)))
+    {
+      RCLCPP_WARN(
+        this->node_->get_logger(), "Cyclic object 0x%04X is not mapped to a PDO.", index);
+      uses_sdo = true;
+    }
+  }
+  return uses_sdo;
+}
+
+template <class NODETYPE>
 void NodeCanopen402Driver<NODETYPE>::publish()
 {
   sensor_msgs::msg::JointState js_msg;
@@ -766,6 +784,17 @@ bool NodeCanopen402Driver<NODETYPE>::set_operation_mode(uint16_t mode, uint8_t c
 
     if (channels_[channel].motor->getMode() != mode)
     {
+      // Writing the target by SDO would block the CANopen event loop.
+      if (
+        !this->polling_ &&
+        !is_target_rpdo_mapped(
+          *this->lely_driver_, channels_[channel].motor->get_channel_index(0), mode))
+      {
+        RCLCPP_ERROR(
+          this->node_->get_logger(),
+          "Rejecting mode %u: with 'polling: false' its target must be mapped to an RPDO.", mode);
+        return false;
+      }
       return channels_[channel].motor->enterModeAndWait(mode);
     }
     else
