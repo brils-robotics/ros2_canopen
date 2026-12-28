@@ -784,16 +784,17 @@ bool NodeCanopen402Driver<NODETYPE>::set_operation_mode(uint16_t mode, uint8_t c
 
     if (channels_[channel].motor->getMode() != mode)
     {
-      // Writing the target by SDO would block the CANopen event loop.
+      // The mode itself is fine, a device may only pass through it. set_target() rejects targets.
       if (
         !this->polling_ &&
         !is_target_rpdo_mapped(
           *this->lely_driver_, channels_[channel].motor->get_channel_index(0), mode))
       {
-        RCLCPP_ERROR(
+        RCLCPP_WARN(
           this->node_->get_logger(),
-          "Rejecting mode %u: with 'polling: false' its target must be mapped to an RPDO.", mode);
-        return false;
+          "Mode %u: its target is not mapped to an RPDO, targets will be rejected with "
+          "'polling: false'.",
+          mode);
       }
       return channels_[channel].motor->enterModeAndWait(mode);
     }
@@ -820,6 +821,18 @@ bool NodeCanopen402Driver<NODETYPE>::set_target(double target, uint8_t channel)
     if (!channels_[channel].motor) return false;
 
     auto mode = channels_[channel].motor->getMode();
+
+    // Writing the target by SDO would block the CANopen event loop.
+    if (
+      !this->polling_ &&
+      !is_target_rpdo_mapped(
+        *this->lely_driver_, channels_[channel].motor->get_channel_index(0), mode))
+    {
+      RCLCPP_ERROR_THROTTLE(
+        this->node_->get_logger(), *this->node_->get_clock(), 1000,
+        "Rejecting target in mode %u: with 'polling: false' it must be mapped to an RPDO.", mode);
+      return false;
+    }
 
     const double scale_pos_to_dev = channels_[channel].scale_pos_to_dev;
     const double offset_pos_to_dev = channels_[channel].offset_pos_to_dev;

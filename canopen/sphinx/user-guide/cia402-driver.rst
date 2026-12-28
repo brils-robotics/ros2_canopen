@@ -123,7 +123,7 @@ Additional parameters that can be used in bus.yml for this driver.
     - Description
   * - polling
     - bool
-    - Selects how the update loop is triggered. Default: true. If true, a ros2 timer runs the update loop every period. If false, the update loop is triggered by the sync signal and directly executed in the canopen realtime loop, which can reduce processor load significantly. This requires a sync_period on the master and all cyclic data to be PDO: 0x6041, 0x6061, 0x6064 and 0x606C in TPDOs, 0x6040 in an RPDO. If one of them is not mapped, the driver logs a warning and uses the timer. Modes whose target is not mapped to an RPDO are rejected.
+    - Selects how the update loop is triggered. Default: true. If true, a ros2 timer runs the update loop every period. If false, the update loop is triggered by the sync signal and directly executed in the canopen realtime loop, which can reduce processor load significantly. This requires a sync_period on the master and all cyclic data to be PDO: 0x6041, 0x6061, 0x6064 and 0x606C in TPDOs, 0x6040 in an RPDO. If one of them is not mapped, the driver logs a warning and uses the timer. A mode whose target is not mapped to an RPDO can still be entered, but its targets are rejected.
   * - period
     - Milliseconds
     - Refresh period for 402 state machine. Should be similar to sync period of master.
