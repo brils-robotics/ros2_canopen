@@ -56,17 +56,15 @@ void NodeCanopenBaseDriver<rclcpp_lifecycle::LifecycleNode>::configure(bool call
     RCLCPP_WARN(this->node_->get_logger(), "Could not polling from config, setting to true.");
     polling_ = true;
   }
-  if (polling_)
+  // Also needed with `polling: false`, activate() may have to use the timer nevertheless.
+  try
   {
-    try
-    {
-      period_ms_ = this->config_["period"].as<std::uint32_t>();
-    }
-    catch (...)
-    {
-      RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
-      period_ms_ = 10;
-    }
+    period_ms_ = this->config_["period"].as<std::uint32_t>();
+  }
+  catch (...)
+  {
+    RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
+    period_ms_ = 10;
   }
 
   // Diagnostic components
@@ -143,17 +141,15 @@ void NodeCanopenBaseDriver<rclcpp::Node>::configure(bool called_from_base)
     RCLCPP_WARN(this->node_->get_logger(), "Could not polling from config, setting to true.");
     polling_ = true;
   }
-  if (polling_)
+  // Also needed with `polling: false`, activate() may have to use the timer nevertheless.
+  try
   {
-    try
-    {
-      period_ms_ = this->config_["period"].as<std::uint32_t>();
-    }
-    catch (...)
-    {
-      RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
-      period_ms_ = 10;
-    }
+    period_ms_ = this->config_["period"].as<std::uint32_t>();
+  }
+  catch (...)
+  {
+    RCLCPP_WARN(this->node_->get_logger(), "Could not read period from config, setting to 10ms");
+    period_ms_ = 10;
   }
 
   // Diagnostic components
@@ -214,6 +210,13 @@ void NodeCanopenBaseDriver<NODETYPE>::activate(bool called_from_base)
     std::thread(std::bind(&NodeCanopenBaseDriver<NODETYPE>::nmt_listener, this));
   emcy_queue_ = this->lely_driver_->get_emcy_queue();
   rpdo_queue_ = this->lely_driver_->get_rpdo_queue();
+  if (!polling_ && poll_uses_sdo())
+  {
+    RCLCPP_WARN(
+      this->node_->get_logger(),
+      "Ignoring 'polling: false', it needs all cyclic objects to be mapped to PDOs.");
+    polling_ = true;
+  }
   if (polling_)
   {
     RCLCPP_INFO(this->node_->get_logger(), "Starting with polling mode.");

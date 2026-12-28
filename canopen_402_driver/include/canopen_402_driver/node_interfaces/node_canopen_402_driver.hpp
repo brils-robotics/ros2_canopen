@@ -26,6 +26,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "canopen_402_driver/cyclic_objects.hpp"
 #include "canopen_402_driver/motor.hpp"
 #include "canopen_base_driver/lely_driver_bridge.hpp"
 #include "canopen_interfaces/srv/co_target_double.hpp"
@@ -98,6 +99,7 @@ protected:
 
   void publish();
   virtual void poll_timer_callback() override;
+  bool poll_uses_sdo() override;
   void diagnostic_callback(diagnostic_updater::DiagnosticStatusWrapper & stat) override;
 
   // Shared configure logic for both rclcpp::Node and rclcpp_lifecycle::LifecycleNode

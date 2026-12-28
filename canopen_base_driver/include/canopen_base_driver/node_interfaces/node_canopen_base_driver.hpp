@@ -66,6 +66,14 @@ protected:
   std::shared_ptr<DiagnosticsCollector> diagnostic_collector_;
 
   virtual void poll_timer_callback();
+
+  /**
+   * @brief Whether a poll cycle does SDO transfers
+   *
+   * Asked once the driver was added to the master. SDO transfers would block the CANopen event
+   * loop, so such a driver is polled from a ROS timer even if the config sets `polling: false`.
+   */
+  virtual bool poll_uses_sdo() { return false; }
   void nmt_listener();
   virtual void on_nmt(canopen::NmtState nmt_state);
   void rdpo_listener();
