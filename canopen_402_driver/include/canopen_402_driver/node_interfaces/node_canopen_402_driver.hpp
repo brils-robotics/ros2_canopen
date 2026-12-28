@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -77,6 +78,7 @@ protected:
   std::vector<ChannelContext> channels_;
   uint8_t num_channels_;
   std::vector<std::string> channel_names_;
+  std::set<std::string> mode_services_;  ///< Mode services to offer, empty = all.
 
   rclcpp::TimerBase::SharedPtr timer_;
 
@@ -103,6 +105,8 @@ protected:
 
   // Helper to create per-channel services after configure
   void create_per_channel_services();
+  /// Reads `mode_services` (list of mode service names, default all). Throws on unknown names.
+  void read_mode_services();
 
 public:
   NodeCanopen402Driver(NODETYPE * node);
