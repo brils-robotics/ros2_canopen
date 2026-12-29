@@ -122,6 +122,13 @@ public:
   virtual void remove_from_master() = 0;
 
   /**
+   * @brief Enable or disable the PDO output (master to device) of the driver
+   *
+   * May be called before init(), the driver then starts in the given state.
+   */
+  virtual void set_pdo_output_enabled(bool /*enabled*/) {}
+
+  /**
    * @brief Period at which the device container has to call shared_poll()
    *
    * @return Period in ms, 0 if the driver polls on its own.

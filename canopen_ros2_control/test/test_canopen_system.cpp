@@ -30,6 +30,7 @@
 #include <unordered_map>
 
 #include "canopen_ros2_control/canopen_system.hpp"
+#include "hardware_interface/component_parser.hpp"
 #include "hardware_interface/resource_manager.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "ros2_control_test_assets/components_urdfs.hpp"
@@ -115,6 +116,60 @@ TEST_F(TestCanopenSystem, pdo_gate_exported_with_gpio)
               ros2_control_test_assets::urdf_tail;
   auto rm = makeResourceManager(urdf);
   EXPECT_TRUE(rm->command_interface_exists("canopen_pdo_gate/enable"));
+}
+
+namespace
+{
+class GateSystem : public canopen_ros2_control::CanopenSystem
+{
+public:
+  using CanopenSystem::pdo_gate_enable_cmd_;
+  using CanopenSystem::pdoGateStateChanged;
+
+  bool init(const std::string & urdf)
+  {
+    hardware_interface::HardwareComponentInterfaceParams params;
+    params.hardware_info = hardware_interface::parse_control_resources_from_urdf(urdf).front();
+    return on_init(params) == hardware_interface::CallbackReturn::SUCCESS;
+  }
+};
+}  // namespace
+
+// Drivers start with their output closed, so nothing has to be applied until a controller opens it.
+TEST_F(TestCanopenSystem, pdo_gate_stays_closed_until_a_controller_opens_it)
+{
+  GateSystem system;
+  ASSERT_TRUE(system.init(
+    ros2_control_test_assets::urdf_head + canopen_system_pdo_gate_only_ +
+    ros2_control_test_assets::urdf_tail));
+
+  bool enabled = true;
+  EXPECT_FALSE(system.pdoGateStateChanged(enabled));
+
+  system.pdo_gate_enable_cmd_ = 0.0;
+  EXPECT_FALSE(system.pdoGateStateChanged(enabled));
+
+  system.pdo_gate_enable_cmd_ = 1.0;
+  ASSERT_TRUE(system.pdoGateStateChanged(enabled));
+  EXPECT_TRUE(enabled);
+  EXPECT_FALSE(system.pdoGateStateChanged(enabled));
+
+  system.pdo_gate_enable_cmd_ = 0.0;
+  ASSERT_TRUE(system.pdoGateStateChanged(enabled));
+  EXPECT_FALSE(enabled);
+}
+
+TEST_F(TestCanopenSystem, pdo_output_is_never_touched_without_the_gate)
+{
+  GateSystem system;
+  ASSERT_TRUE(system.init(
+    ros2_control_test_assets::urdf_head + canopen_system_2dof_ +
+    ros2_control_test_assets::urdf_tail));
+
+  bool enabled = false;
+  EXPECT_FALSE(system.pdoGateStateChanged(enabled));
+  system.pdo_gate_enable_cmd_ = 0.0;
+  EXPECT_FALSE(system.pdoGateStateChanged(enabled));
 }
 
 TEST(TestExecutorThreads, absent_parameter_defaults_to_zero)

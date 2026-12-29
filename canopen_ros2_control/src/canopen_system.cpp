@@ -23,6 +23,7 @@
 
 #include "canopen_ros2_control/canopen_system.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -81,6 +82,17 @@ hardware_interface::CallbackReturn CanopenSystem::on_init(
   }
   RCLCPP_INFO(kLogger, "executor_threads: %zu (0 = rclcpp default)", executor_threads_);
 
+  pdo_gate_declared_ = std::any_of(
+    info_.gpios.begin(), info_.gpios.end(),
+    [](const auto & gpio)
+    {
+      return gpio.name == "canopen_pdo_gate" &&
+             std::any_of(
+               gpio.command_interfaces.begin(), gpio.command_interfaces.end(),
+               [](const auto & interface) { return interface.name == "enable"; });
+    });
+  pdo_gate_last_applied_enabled_ = !pdo_gate_declared_;
+
   return CallbackReturn::SUCCESS;
 }
 
@@ -90,6 +102,9 @@ hardware_interface::CallbackReturn CanopenSystem::on_configure(
   executor_ = std::make_shared<rclcpp::executors::MultiThreadedExecutor>(
     rclcpp::ExecutorOptions(), executor_threads_);
   device_container_ = std::make_shared<ros2_canopen::DeviceContainer>(executor_);
+  // The drivers send PDOs as soon as they are loaded, before the first write().
+  device_container_->set_initial_pdo_output_enabled(!pdo_gate_declared_);
+  pdo_gate_last_applied_enabled_ = !pdo_gate_declared_;
   executor_->add_node(device_container_);
 
   // threads
@@ -285,7 +300,6 @@ std::vector<hardware_interface::CommandInterface> CanopenSystem::export_command_
       {
         continue;
       }
-      pdo_gate_declared_ = true;
       command_interfaces.emplace_back(hardware_interface::CommandInterface(
         gpio.name, command_interface.name, &pdo_gate_enable_cmd_));
     }
@@ -300,7 +314,7 @@ bool CanopenSystem::pdoGateStateChanged(bool & enabled)
   {
     return false;
   }
-  enabled = std::isnan(pdo_gate_enable_cmd_) ? true : (pdo_gate_enable_cmd_ >= 0.5);
+  enabled = pdo_gate_enable_cmd_ >= 0.5;  // false for NaN
   if (enabled == pdo_gate_last_applied_enabled_)
   {
     return false;
