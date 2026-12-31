@@ -25,6 +25,7 @@
 #include "canopen_core/driver_node.hpp"
 #include "canopen_core/lifecycle_manager.hpp"
 #include "canopen_core/master_node.hpp"
+#include "canopen_core/shared_poller.hpp"
 #include "canopen_interfaces/srv/co_node.hpp"
 #include "rcl_interfaces/srv/set_parameters.hpp"
 
@@ -151,6 +152,7 @@ public:
    */
   virtual void shutdown()
   {
+    shared_poller_.stop();
     for (auto & [_, interface] : registered_drivers_)
     {
       try
@@ -196,6 +198,14 @@ public:
   {
     return registered_drivers_;
   }
+
+  /**
+   * @brief Set the PDO output state in which drivers loaded by init() start
+   *
+   * Drivers write their PDOs as soon as they are loaded, so disabling the output of the
+   * registered drivers after init() is too late to keep the bus quiet.
+   */
+  void set_initial_pdo_output_enabled(bool enabled) { initial_pdo_output_enabled_ = enabled; }
 
   /**
    * @brief Get the number of registered drivers
@@ -284,12 +294,14 @@ protected:
   std::string dcf_bin_;             ///< Cached value of .bin file parameter
   std::string can_interface_name_;  ///< Cached value of can interface name
   bool lifecycle_operation_;
+  bool initial_pdo_output_enabled_{true};  ///< PDO output state of newly loaded drivers
 
   // ROS Objects
   std::weak_ptr<rclcpp::Executor> executor_;  ///< Pointer to ros executor instance
   rclcpp::Service<canopen_interfaces::srv::CONode>::SharedPtr
     init_driver_service_;                        ///< Service object for init_driver service
   rclcpp::CallbackGroup::SharedPtr client_cbg_;  ///< Callback group for services
+  SharedPoller shared_poller_{*this};  ///< Polls all non-lifecycle drivers
 
   /**
    * @brief Set the ROS executor object

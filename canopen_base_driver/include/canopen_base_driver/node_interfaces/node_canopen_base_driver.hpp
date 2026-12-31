@@ -43,10 +43,13 @@ protected:
   std::thread emcy_publisher_thread_;
   std::mutex driver_mutex_;
   std::shared_ptr<ros2_canopen::LelyDriverBridge> lely_driver_;
+  std::atomic<bool> pdo_output_enabled_{true};
   uint32_t period_ms_;
   int sdo_timeout_ms_;
   int boot_timeout_ms_;
   bool polling_;
+  bool shared_poll_ = false;      ///< The device container polls instead of an own timer.
+  std::mutex shared_poll_mutex_;  ///< Keeps remove_from_master() out of a running shared poll.
 
   // nmt state callback
   std::function<void(canopen::NmtState, uint8_t)> nmt_state_cb_;
@@ -107,6 +110,10 @@ public:
 
   virtual void remove_from_master();
 
+  uint32_t shared_poll_period_ms() const override { return shared_poll_ ? period_ms_ : 0; }
+
+  void shared_poll() override;
+
   /**
    * @brief Register a callback for NMT state change
    *
@@ -136,6 +143,29 @@ public:
   {
     emcy_cb_ = std::move(emcy_cb);
   }
+
+  /**
+   * @brief Enable or disable RPDO (drive-bound) output transmission for this driver
+   *
+   * The state is kept while no LelyDriverBridge exists (before init or after cleanup) and
+   * applied to the next one before it is polled.
+   *
+   * @param enabled true to allow transmission, false to block it
+   */
+  void set_pdo_output_enabled(bool enabled) override
+  {
+    std::scoped_lock<std::mutex> lock(this->driver_mutex_);
+    pdo_output_enabled_ = enabled;
+    if (lely_driver_)
+    {
+      lely_driver_->set_pdo_output_enabled(enabled);
+    }
+  }
+
+  /**
+   * @brief Query whether RPDO output transmission is currently enabled
+   */
+  bool is_pdo_output_enabled() const { return pdo_output_enabled_.load(); }
 };
 typedef NodeCanopenBaseDriver<rclcpp::Node> NCBDNode;
 typedef NodeCanopenBaseDriver<rclcpp_lifecycle::LifecycleNode> NCBDLifecycleNode;
