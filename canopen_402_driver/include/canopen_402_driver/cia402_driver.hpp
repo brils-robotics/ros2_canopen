@@ -70,6 +70,11 @@ public:
     node_canopen_402_driver_->register_rpdo_cb(rpdo_cb);
   }
 
+  void register_emcy_cb(std::function<void(COEmcy, uint8_t)> emcy_cb)
+  {
+    node_canopen_402_driver_->register_emcy_cb(emcy_cb);
+  }
+
   double get_effort(uint8_t channel = 0) { return node_canopen_402_driver_->get_effort(channel); }
 
   double get_speed(uint8_t channel = 0) { return node_canopen_402_driver_->get_speed(channel); }
@@ -99,13 +104,6 @@ public:
   {
     return node_canopen_402_driver_->set_operation_mode(mode, channel);
   }
-
-  void set_pdo_output_enabled(bool enabled)
-  {
-    node_canopen_402_driver_->set_pdo_output_enabled(enabled);
-  }
-
-  bool is_pdo_output_enabled() { return node_canopen_402_driver_->is_pdo_output_enabled(); }
 };
 }  // namespace ros2_canopen
 

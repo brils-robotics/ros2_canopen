@@ -13,8 +13,8 @@
 //    See the License for the specific language governing permissions and
 //    limitations under the License.
 
-#ifndef LIFECYCLE_DEVICE_CONTAINER_NODE_HPP
-#define LIFECYCLE_DEVICE_CONTAINER_NODE_HPP
+#ifndef CANOPEN_CORE__DEVICE_CONTAINER_HPP_
+#define CANOPEN_CORE__DEVICE_CONTAINER_HPP_
 
 #include <chrono>
 #include <memory>
@@ -25,6 +25,7 @@
 #include "canopen_core/driver_node.hpp"
 #include "canopen_core/lifecycle_manager.hpp"
 #include "canopen_core/master_node.hpp"
+#include "canopen_core/shared_poller.hpp"
 #include "canopen_interfaces/srv/co_node.hpp"
 #include "rcl_interfaces/srv/set_parameters.hpp"
 
@@ -139,7 +140,7 @@ public:
   virtual bool load_component(
     const std::string package_name, const std::string driver_name, const uint16_t node_id,
     const std::string node_name, std::vector<rclcpp::Parameter> & params,
-    const std::string node_namespace = "");
+    std::map<std::string, std::string> remappings, const std::string node_namespace = "");
 
   /**
    * @brief Shutdown all devices.
@@ -151,17 +152,19 @@ public:
    */
   virtual void shutdown()
   {
-    for (auto it = registered_drivers_.begin(); it != registered_drivers_.end(); ++it)
+    shared_poller_.stop();
+    for (auto & [_, interface] : registered_drivers_)
     {
       try
       {
-        it->second->shutdown();
+        interface->shutdown();
       }
       catch (const std::exception & e)
       {
         std::cerr << e.what() << '\n';
       }
     }
+    if (!can_master_) return;  // init() failed before the master was loaded
     try
     {
       can_master_->shutdown();
@@ -195,6 +198,14 @@ public:
   {
     return registered_drivers_;
   }
+
+  /**
+   * @brief Set the PDO output state in which drivers loaded by init() start
+   *
+   * Drivers write their PDOs as soon as they are loaded, so disabling the output of the
+   * registered drivers after init() is too late to keep the bus quiet.
+   */
+  void set_initial_pdo_output_enabled(bool enabled) { initial_pdo_output_enabled_ = enabled; }
 
   /**
    * @brief Get the number of registered drivers
@@ -269,7 +280,7 @@ public:
 protected:
   // Components
   std::map<uint16_t, std::shared_ptr<CanopenDriverInterface>>
-    registered_drivers_;  ///< Map of drivers registered in busconfiguration. Name is key.
+    registered_drivers_;  ///< Map of drivers registered in busconfiguration. NodeID is key.
   std::shared_ptr<ros2_canopen::CanopenMasterInterface>
     can_master_;  ///< Pointer to can master instance
   uint16_t can_master_id_;
@@ -283,12 +294,14 @@ protected:
   std::string dcf_bin_;             ///< Cached value of .bin file parameter
   std::string can_interface_name_;  ///< Cached value of can interface name
   bool lifecycle_operation_;
+  bool initial_pdo_output_enabled_{true};  ///< PDO output state of newly loaded drivers
 
   // ROS Objects
   std::weak_ptr<rclcpp::Executor> executor_;  ///< Pointer to ros executor instance
   rclcpp::Service<canopen_interfaces::srv::CONode>::SharedPtr
     init_driver_service_;                        ///< Service object for init_driver service
   rclcpp::CallbackGroup::SharedPtr client_cbg_;  ///< Callback group for services
+  SharedPoller shared_poller_{*this};  ///< Polls all non-lifecycle drivers
 
   /**
    * @brief Set the ROS executor object
@@ -355,4 +368,4 @@ protected:
 };
 
 }  // namespace ros2_canopen
-#endif  // LIFECYCLE_DEVICE_CONTAINER_NODE_HPP
+#endif  // CANOPEN_CORE__DEVICE_CONTAINER_HPP_

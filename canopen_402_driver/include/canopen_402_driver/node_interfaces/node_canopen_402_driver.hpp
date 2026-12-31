@@ -21,6 +21,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -75,24 +77,28 @@ protected:
   };
 
   std::vector<ChannelContext> channels_;
-  uint8_t num_channels_;
+  uint8_t num_channels_{1};
   std::vector<std::string> channel_names_;
+  std::set<std::string> mode_services_;  ///< Mode services to offer, empty = all.
 
   rclcpp::TimerBase::SharedPtr timer_;
 
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr publish_joint_state;
 
-  // Global scale/offset (used as defaults)
-  double scale_pos_to_dev_;
-  double scale_pos_from_dev_;
-  double scale_vel_to_dev_;
-  double scale_vel_from_dev_;
-  double scale_eff_from_dev_;
-  double offset_pos_to_dev_;
-  double offset_pos_from_dev_;
+  // Global scale/offset (used as defaults). configure() sets the configured values.
+  double scale_pos_to_dev_{1.0};
+  double scale_pos_from_dev_{1.0};
+  double scale_vel_to_dev_{1.0};
+  double scale_vel_from_dev_{1.0};
+  double scale_eff_from_dev_{1.0};
+  double offset_pos_to_dev_{0.0};
+  double offset_pos_from_dev_{0.0};
 
-  ros2_canopen::State402::InternalState switching_state_;
-  int homing_timeout_seconds_;
+  ros2_canopen::State402::InternalState switching_state_{
+    ros2_canopen::State402::InternalState::Operation_Enable};
+  int homing_timeout_seconds_{10};
+  bool release_halt_without_target_{false};
+  std::optional<uint32_t> supported_drive_modes_;
 
   void publish();
   virtual void poll_timer_callback() override;
@@ -103,6 +109,8 @@ protected:
 
   // Helper to create per-channel services after configure
   void create_per_channel_services();
+  /// Reads `mode_services` (list of mode service names, default all). Throws on unknown names.
+  void read_mode_services();
 
 public:
   NodeCanopen402Driver(NODETYPE * node);

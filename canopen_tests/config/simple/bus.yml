@@ -1,6 +1,3 @@
-options:
-  dcf_path: "@BUS_CONFIG_PATH@"
-
 master:
   node_id: 1
   driver: "ros2_canopen::MasterDriver"
@@ -8,13 +5,15 @@ master:
 
 proxy_device_1:
   node_id: 2
-  dcf: "simple.eds"
+  dcf: "simple.eds"  # relative to bus.yml
   driver: "ros2_canopen::ProxyDriver"
   package: "canopen_proxy_driver"
   polling: true
   period: 10
   boot_timeout_ms: 1000
   # namespace: "/test1"
+  remappings:
+    ~/rpdo: _rpdo
 
 proxy_device_2:
   node_id: 3

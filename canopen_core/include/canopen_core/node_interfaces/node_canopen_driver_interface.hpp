@@ -12,11 +12,13 @@
 //    See the License for the specific language governing permissions and
 //    limitations under the License.
 
-#ifndef NODE_CANOPEN_DRIVER_INTERFACE_HPP_
-#define NODE_CANOPEN_DRIVER_INTERFACE_HPP_
+#ifndef CANOPEN_CORE__NODE_CANOPEN_DRIVER_INTERFACE_HPP_
+#define CANOPEN_CORE__NODE_CANOPEN_DRIVER_INTERFACE_HPP_
 
 #include <lely/coapp/master.hpp>
 #include <lely/ev/exec.hpp>
+
+#include <cstdint>
 
 namespace ros2_canopen
 {
@@ -118,8 +120,27 @@ public:
    *
    */
   virtual void remove_from_master() = 0;
+
+  /**
+   * @brief Enable or disable the PDO output (master to device) of the driver
+   *
+   * May be called before init(), the driver then starts in the given state.
+   */
+  virtual void set_pdo_output_enabled(bool /*enabled*/) {}
+
+  /**
+   * @brief Period at which the device container has to call shared_poll()
+   *
+   * @return Period in ms, 0 if the driver polls on its own.
+   */
+  virtual uint32_t shared_poll_period_ms() const { return 0; }
+
+  /**
+   * @brief Run one poll cycle on behalf of the driver. No-op while the driver is not active.
+   */
+  virtual void shared_poll() {}
 };
 }  // namespace node_interfaces
 }  // namespace ros2_canopen
 
-#endif
+#endif  // CANOPEN_CORE__NODE_CANOPEN_DRIVER_INTERFACE_HPP_

@@ -26,137 +26,175 @@
 
 #include <memory>
 #include <string>
-
-#include <unordered_map>
+#include <vector>
 
 #include "canopen_ros2_control/canopen_system.hpp"
+#include "hardware_interface/component_parser.hpp"
 #include "hardware_interface/resource_manager.hpp"
-#include "rclcpp/rclcpp.hpp"
-#include "ros2_control_test_assets/components_urdfs.hpp"
 #include "ros2_control_test_assets/descriptions.hpp"
 
 namespace
 {
-// The single-argument ResourceManager(urdf) constructor used in older ros2_control no longer
-// exists - the installed hardware_interface requires an explicit clock and logger.
-std::unique_ptr<hardware_interface::ResourceManager> makeResourceManager(const std::string & urdf)
+const std::vector<std::string> kStateInterfaces = {
+  "rpdo/index",
+  "rpdo/subindex",
+  "rpdo/data",
+  "nmt/state",
+  "emcy/error_code",
+  "emcy/error_register",
+  "emcy/manufacturer_error_code1",
+  "emcy/manufacturer_error_code2",
+  "emcy/manufacturer_error_code3",
+  "emcy/manufacturer_error_code4",
+  "emcy/manufacturer_error_code5"};
+
+const std::vector<std::string> kCommandInterfaces = {"tpdo/index", "tpdo/subindex", "tpdo/data",
+                                                     "tpdo/ons",   "nmt/reset",     "nmt/reset_fbk",
+                                                     "nmt/start",  "nmt/start_fbk"};
+
+std::vector<std::string> prefixed(
+  const std::vector<std::string> & joints, const std::vector<std::string> & interfaces)
 {
-  return std::make_unique<hardware_interface::ResourceManager>(
-    urdf, std::make_shared<rclcpp::Clock>(RCL_SYSTEM_TIME),
-    rclcpp::get_logger("test_canopen_system"));
+  std::vector<std::string> names;
+  for (const auto & joint : joints)
+  {
+    for (const auto & interface : interfaces)
+    {
+      names.push_back(joint + "/" + interface);
+    }
+  }
+  return names;
 }
 }  // namespace
 
 class TestCanopenSystem : public ::testing::Test
 {
 protected:
-  void SetUp() override
+  // joint1 declares some interfaces in the URDF, joint2 none, joint3 has no node_id
+  const std::string canopen_system_ = R"(
+    <ros2_control name="CanopenSystem" type="system">
+      <hardware>
+        <plugin>canopen_ros2_control/CanopenSystem</plugin>
+      </hardware>
+      <joint name="joint1">
+        <param name="node_id">2</param>
+        <state_interface name="nmt/state"/>
+        <command_interface name="tpdo/data"/>
+      </joint>
+      <joint name="joint2">
+        <param name="node_id">3</param>
+      </joint>
+      <joint name="joint3">
+        <state_interface name="position"/>
+      </joint>
+    </ros2_control>
+  )";
+
+  std::unique_ptr<hardware_interface::ResourceManager> load()
   {
-    // TODO(anyone): Extend this description to your robot
-    canopen_system_2dof_ =
-      R"(
-        <ros2_control name="CanopenSystem2dof" type="system">
-          <hardware>
-            <plugin>canopen_ros2_control/CanopenSystem</plugin>
-          </hardware>
-          <joint name="joint1">
-            <command_interface name="position"/>
-            <state_interface name="position"/>
-            <param name="initial_position">1.57</param>
-          </joint>
-          <joint name="joint2">
-            <command_interface name="position"/>
-            <state_interface name="position"/>
-            <param name="initial_position">0.7854</param>
-          </joint>
-        </ros2_control>
-    )";
-
-    // No joints - keeps this focused on gpio export and avoids having to match
-    // CanopenSystem's per-joint rpdo/tpdo/nmt interface names for an unrelated fixture.
-    canopen_system_pdo_gate_only_ =
-      R"(
-        <ros2_control name="CanopenSystemPdoGate" type="system">
-          <hardware>
-            <plugin>canopen_ros2_control/CanopenSystem</plugin>
-          </hardware>
-          <gpio name="canopen_pdo_gate">
-            <command_interface name="enable"/>
-          </gpio>
-        </ros2_control>
-    )";
+    return std::make_unique<hardware_interface::ResourceManager>(
+      ros2_control_test_assets::urdf_head + canopen_system_ + ros2_control_test_assets::urdf_tail,
+      std::make_shared<rclcpp::Clock>(), rclcpp::get_logger("test_canopen_system"));
   }
-
-  std::string canopen_system_2dof_;
-  std::string canopen_system_pdo_gate_only_;
 };
 
-TEST_F(TestCanopenSystem, load_canopen_system_2dof)
+// Every CANopen interface is exported exactly once, whether or not the URDF declares it.
+TEST_F(TestCanopenSystem, exports_canopen_interfaces_once_per_node)
 {
-  auto urdf = ros2_control_test_assets::urdf_head + canopen_system_2dof_ +
-              ros2_control_test_assets::urdf_tail;
-  ASSERT_NO_THROW(makeResourceManager(urdf));
+  auto rm = load();
+
+  auto expected_states = prefixed({"joint1", "joint2"}, kStateInterfaces);
+  expected_states.push_back("joint3/position");
+  EXPECT_THAT(rm->state_interface_keys(), ::testing::UnorderedElementsAreArray(expected_states));
+  EXPECT_THAT(
+    rm->command_interface_keys(),
+    ::testing::UnorderedElementsAreArray(prefixed({"joint1", "joint2"}, kCommandInterfaces)));
 }
 
-// Without the 'canopen_pdo_gate' gpio declared, no gate command interface is exported -
-// this is the pre-existing behavior and must not regress for hardware that omits the gpio.
-TEST_F(TestCanopenSystem, pdo_gate_not_exported_without_gpio)
+// Destroying a never-configured system must not crash.
+TEST_F(TestCanopenSystem, destroy_without_configure)
 {
-  auto urdf = ros2_control_test_assets::urdf_head + canopen_system_2dof_ +
-              ros2_control_test_assets::urdf_tail;
-  auto rm = makeResourceManager(urdf);
-  EXPECT_FALSE(rm->command_interface_exists("canopen_pdo_gate/enable"));
+  auto rm = load();
+  EXPECT_NO_THROW(rm.reset());
 }
 
-// With the gpio declared, the command interface must be exported so a controller can claim it.
-TEST_F(TestCanopenSystem, pdo_gate_exported_with_gpio)
+namespace
 {
-  auto urdf = ros2_control_test_assets::urdf_head + canopen_system_pdo_gate_only_ +
-              ros2_control_test_assets::urdf_tail;
-  auto rm = makeResourceManager(urdf);
-  EXPECT_TRUE(rm->command_interface_exists("canopen_pdo_gate/enable"));
-}
+class GateSystem : public canopen_ros2_control::CanopenSystem
+{
+public:
+  using CanopenSystem::pdo_output_enabled_;
+  using CanopenSystem::updatePdoGate;
 
-TEST(TestExecutorThreads, absent_parameter_defaults_to_zero)
-{
-  size_t threads = 99;
-  EXPECT_TRUE(canopen_ros2_control::parseExecutorThreads({}, threads));
-  EXPECT_EQ(threads, 0u);
-}
-
-TEST(TestExecutorThreads, valid_values_are_parsed)
-{
-  size_t threads = 99;
-  EXPECT_TRUE(canopen_ros2_control::parseExecutorThreads({{"executor_threads", "4"}}, threads));
-  EXPECT_EQ(threads, 4u);
-  EXPECT_TRUE(canopen_ros2_control::parseExecutorThreads({{"executor_threads", "0"}}, threads));
-  EXPECT_EQ(threads, 0u);
-}
-
-TEST(TestExecutorThreads, invalid_values_are_rejected)
-{
-  for (const std::string value : {"-1", "abc", "4x", "", " 4", "+4", "4.0", "99999999999999999999"})
+  // the URDF always declares the gpio 'drive_output'
+  bool init(const std::string & hardware_parameters)
   {
-    size_t threads = 0;
-    EXPECT_FALSE(canopen_ros2_control::parseExecutorThreads({{"executor_threads", value}}, threads))
-      << "value: '" << value << "'";
+    const std::string system = R"(
+      <ros2_control name="CanopenSystem" type="system">
+        <hardware>
+          <plugin>canopen_ros2_control/CanopenSystem</plugin>)" +
+                               hardware_parameters + R"(
+        </hardware>
+        <gpio name="drive_output">
+          <command_interface name="enable"/>
+        </gpio>
+      </ros2_control>
+    )";
+    hardware_interface::HardwareComponentInterfaceParams params;
+    params.hardware_info =
+      hardware_interface::parse_control_resources_from_urdf(
+        ros2_control_test_assets::urdf_head + system + ros2_control_test_assets::urdf_tail)
+        .front();
+    if (on_init(params) != hardware_interface::CallbackReturn::SUCCESS)
+    {
+      return false;
+    }
+    command_handles_ = on_export_command_interfaces();
+    return true;
   }
+
+  size_t command_count() const { return command_handles_.size(); }
+  void command_gate(double value) { set_command("drive_output/enable", value); }
+
+private:
+  std::vector<hardware_interface::CommandInterface::SharedPtr> command_handles_;
+};
+
+const char kGateParameter[] = R"(<param name="pdo_gate_interface">drive_output/enable</param>)";
+}  // namespace
+
+TEST(TestPdoGate, stays_closed_until_a_controller_opens_it)
+{
+  GateSystem system;
+  ASSERT_TRUE(system.init(kGateParameter));
+  EXPECT_EQ(system.command_count(), 1u);
+
+  EXPECT_FALSE(system.updatePdoGate());
+  EXPECT_FALSE(system.pdo_output_enabled_);
+
+  system.command_gate(1.0);
+  EXPECT_TRUE(system.updatePdoGate());
+  EXPECT_TRUE(system.pdo_output_enabled_);
+  EXPECT_FALSE(system.updatePdoGate());
+
+  system.command_gate(0.0);
+  EXPECT_TRUE(system.updatePdoGate());
+  EXPECT_FALSE(system.pdo_output_enabled_);
 }
 
-TEST_F(TestCanopenSystem, load_canopen_system_with_executor_threads)
+TEST(TestPdoGate, output_stays_open_without_the_parameter)
 {
-  const std::string hw =
-    R"(
-        <ros2_control name="CanopenSystemThreads" type="system">
-          <hardware>
-            <plugin>canopen_ros2_control/CanopenSystem</plugin>
-            <param name="executor_threads">4</param>
-          </hardware>
-          <gpio name="canopen_pdo_gate">
-            <command_interface name="enable"/>
-          </gpio>
-        </ros2_control>
-    )";
-  auto urdf = ros2_control_test_assets::urdf_head + hw + ros2_control_test_assets::urdf_tail;
-  ASSERT_NO_THROW(makeResourceManager(urdf));
+  GateSystem system;
+  ASSERT_TRUE(system.init(""));
+
+  system.command_gate(0.0);
+  EXPECT_FALSE(system.updatePdoGate());
+  EXPECT_TRUE(system.pdo_output_enabled_);
+}
+
+// A typo must not leave the output open.
+TEST(TestPdoGate, unknown_interface_fails_init)
+{
+  GateSystem system;
+  EXPECT_FALSE(system.init(R"(<param name="pdo_gate_interface">drive_output/enabled</param>)"));
 }

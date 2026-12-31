@@ -47,12 +47,20 @@ uint16_t Motor402::getMode()
 
 bool Motor402::isModeSupportedByDevice(uint16_t mode)
 {
-  uint32_t supported_modes =
-    driver->universal_get_value<uint32_t>(get_channel_index(supported_drive_modes_index), 0x0);
-  bool supported = supported_modes & (1 << (mode - 1));
-  bool below_max = mode <= 32;
-  bool above_min = mode > 0;
-  return below_max && above_min && supported;
+  if (mode == 0 || mode > 32)
+  {
+    return false;
+  }
+  int64_t supported_modes = supported_drive_modes_.load();
+  if (supported_modes < 0)
+  {
+    // Not cached: universal_get_value silently falls back to the EDS value when the SDO upload
+    // fails, and that value may differ from the drive's. Drives that never answer can set
+    // supported_drive_modes in the bus config instead.
+    supported_modes =
+      driver->universal_get_value<uint32_t>(get_channel_index(supported_drive_modes_index), 0x0);
+  }
+  return supported_modes & (1u << (mode - 1));
 }
 void Motor402::registerMode(uint16_t id, const ModeSharedPtr & m)
 {
@@ -79,8 +87,11 @@ bool Motor402::switchMode(uint16_t mode)
 {
   if (mode == MotorBase::No_Mode)
   {
-    std::scoped_lock lock(mode_mutex_);
-    selected_mode_.reset();
+    {
+      // Not held during the SDO transfer below, the poll cycle needs it.
+      std::scoped_lock lock(mode_mutex_);
+      selected_mode_.reset();
+    }
     try
     {  // try to set mode (use channel-specific index)
       driver->universal_set_value<int8_t>(get_channel_index(op_mode_index), 0x0, mode);
@@ -161,8 +172,10 @@ bool Motor402::switchMode(uint16_t mode)
     }
     else
     {
+      const uint16_t current_mode = mode_id_;
+      lock.unlock();  // The poll cycle needs the mutex, do not hold it during the SDO transfer.
       RCLCPP_INFO(rclcpp::get_logger("canopen_402_driver"), "Mode switch timed out.");
-      driver->universal_set_value<int8_t>(get_channel_index(op_mode_index), 0x0, mode_id_);
+      driver->universal_set_value<int8_t>(get_channel_index(op_mode_index), 0x0, current_mode);
       if (enable_diagnostics_.load())
       {
         this->diag_collector_->addf(
@@ -273,7 +286,7 @@ void Motor402::handleWrite()
     {
       cwa = 0;
     }
-    if (okay)
+    if (okay || release_halt_without_target_)
     {
       control_word_ &= ~(1 << Command402::CW_Halt);
     }

@@ -7,6 +7,27 @@ This package provides multiple hardware interfaces for testing. Mainly the follo
 - canopen_ros2_control/Cia402RobotSystem: A system interface for Cia402Drivers in a robot configuration (under development)
 
 
+PDO output gate
+'''''''''''''''
+
+``CanopenSystem`` and ``Cia402System`` can stop sending PDOs, for example while somebody else
+operates the drives. SYNC, heartbeat, SDO and feedback keep working. Declare a gpio command
+interface and name it in the ``pdo_gate_interface`` hardware parameter:
+
+.. code-block:: xml
+
+    <hardware>
+        ...
+        <param name="pdo_gate_interface">drive_output/enable</param>
+    </hardware>
+    <gpio name="drive_output">
+        <command_interface name="enable"/>
+    </gpio>
+
+PDOs are sent while the command is at least 0.5. The output is closed until a controller opens it.
+Without the parameter PDOs are always sent.
+
+
 Robot System Interface
 ''''''''''''''''''''''
 
@@ -48,7 +69,6 @@ ROS2 Controllers
 ----------------
 This package provides multiple controllers for testing. Mainly the following:
 
-- canopen_ros2_controllers/Cia402RobotController: Works with Robot System Interface
 - canopen_ros2_controllers/Cia402DeviceController: Works with Cia402System
 - canopen_ros2_controllers/CanopenProxyController: Works with CanopenSystem and Cia402System
 

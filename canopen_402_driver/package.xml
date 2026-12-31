@@ -2,14 +2,17 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>canopen_402_driver</name>
-  <version>0.3.2</version>
+  <version>0.3.4</version>
   <description>Driver for devices implementing CIA402 profile</description>
   <maintainer email="christoph.hellmann.santos@ipa.fraunhofer.de">Christoph Hellmann Santos</maintainer>
   <license>LGPL-v3</license>
 
   <buildtool_depend>ament_cmake_ros</buildtool_depend>
 
-  <depend>boost</depend>
+  <build_depend>boost</build_depend>
+
+  <build_export_depend>boost</build_export_depend>
+
   <depend>canopen_base_driver</depend>
   <depend>canopen_core</depend>
   <depend>canopen_interfaces</depend>
