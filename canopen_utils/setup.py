@@ -18,7 +18,7 @@ package_name = "canopen_utils"
 
 setup(
     name=package_name,
-    version="0.3.2",
+    version="0.3.4",
     packages=[package_name],
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
@@ -30,7 +30,7 @@ setup(
     maintainer_email="christoph.hellmann.santos@ipa.fraunhofer.de",
     description="TODO: Package description",
     license="Apache-2.0",
-    tests_require=["pytest"],
+    extras_require={"test": ["pytest"]},
     entry_points={
         "console_scripts": [
             "cyclic_tester = canopen_utils.cyclic_tester:main",

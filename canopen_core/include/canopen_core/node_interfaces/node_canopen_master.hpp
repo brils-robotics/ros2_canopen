@@ -12,8 +12,8 @@
 //    See the License for the specific language governing permissions and
 //    limitations under the License.
 
-#ifndef NODE_CANOPEN_MASTER_HPP_
-#define NODE_CANOPEN_MASTER_HPP_
+#ifndef CANOPEN_CORE__NODE_CANOPEN_MASTER_HPP_
+#define CANOPEN_CORE__NODE_CANOPEN_MASTER_HPP_
 
 #include <yaml-cpp/yaml.h>
 #include <atomic>
@@ -26,9 +26,11 @@
 #include <lely/io2/sys/io.hpp>
 #include <lely/io2/sys/sigset.hpp>
 #include <lely/io2/sys/timer.hpp>
+#include <rclcpp/logging.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
 #include <thread>
+#include "canopen_core/detail/dcf_preprocessor.hpp"
 #include "canopen_core/master_error.hpp"
 #include "canopen_core/node_interfaces/node_canopen_master_interface.hpp"
 
@@ -40,7 +42,7 @@ namespace node_interfaces
  * @brief Node Canopen Master
  *
  * This class implements the NodeCanopenMasterInterface. It provides
- * core functionality and logic for CanopenMaster, indepentently of the
+ * core functionality and logic for CanopenMaster, independently of the
  * ROS node type. Currently rclcpp::Node and rclcpp_lifecycle::LifecycleNode
  * and derived classes are supported. Other node types will lead to compile
  * time error.
@@ -85,7 +87,7 @@ protected:
   std::string master_dcf_;
   std::string master_bin_;
   std::string can_interface_name_;
-  uint32_t timeout_;
+  uint32_t timeout_ = 2000;
 
   std::thread spinner_;
 
@@ -163,24 +165,40 @@ public:
     this->config_ = YAML::Load(config);
     this->non_transmit_timeout_ = std::chrono::milliseconds(non_transmit_timeout);
 
+    // Preprocess DCF to resolve relative UploadFile/DownloadFile paths
+    // This enables portable install spaces by converting relative paths to absolute
+    try
+    {
+      std::string preprocessed = detail::preprocess_dcf_to_temp(master_dcf_);
+      RCLCPP_INFO_EXPRESSION(
+        node_->get_logger(), preprocessed != master_dcf_,
+        "Preprocessed DCF file for portable paths: %s -> %s", master_dcf_.c_str(),
+        preprocessed.c_str());
+      master_dcf_ = preprocessed;
+    }
+    catch (const std::exception & e)
+    {
+      RCLCPP_WARN(
+        node_->get_logger(), "Failed to preprocess DCF file: %s. Using original.", e.what());
+    }
+
     this->configure(true);
     this->configured_.store(true);
   }
 
   virtual void configure(bool called_from_base)
   {
-    std::optional<int> timeout;
     try
     {
-      timeout = this->config_["boot_timeout"].as<int>();
+      this->timeout_ = this->config_["boot_timeout"].as<int>();
     }
     catch (...)
     {
       RCLCPP_WARN(
         this->node_->get_logger(),
-        "No timeout parameter found in config file. Using default value of 100ms.");
+        "No `boot_timeout` parameter found in config file. Using default value of %dms.",
+        this->timeout_);
     }
-    this->timeout_ = timeout.value_or(2000);
     RCLCPP_INFO_STREAM(
       this->node_->get_logger(), "Master boot timeout set to " << this->timeout_ << "ms.");
   }
@@ -219,26 +237,37 @@ public:
     chan_ = std::make_unique<lely::io::CanChannel>(*poll_, *exec_);
     chan_->open(*ctrl_);
 
-    this->activate(true);
-    if (!master_)
+    try
     {
-      throw MasterException("Activate: master not set");
-    }
-    this->master_set_.store(true);
-    this->master_->Reset();
-    this->spinner_ = std::thread(
-      [this]()
+      this->activate(true);
+      if (!master_)
       {
-        try
+        throw MasterException("Activate: master not set");
+      }
+      this->master_set_.store(true);
+      this->master_->Reset();
+      this->spinner_ = std::thread(
+        [this]()
         {
-          loop_->run();
-        }
-        catch (const std::exception & e)
-        {
-          RCLCPP_INFO(this->node_->get_logger(), e.what());
-        }
-        RCLCPP_INFO(this->node_->get_logger(), "Canopen master loop stopped");
-      });
+          try
+          {
+            loop_->run();
+          }
+          catch (const std::exception & e)
+          {
+            RCLCPP_INFO(this->node_->get_logger(), e.what());
+          }
+          RCLCPP_INFO(this->node_->get_logger(), "Canopen master loop stopped");
+        });
+    }
+    catch (...)
+    {
+      // Release the master before cleanup() frees chan_ and timer_ it references.
+      this->deactivate(true);
+      this->master_.reset();
+      this->master_set_.store(false);
+      throw;
+    }
     this->activated_.store(true);
     RCLCPP_DEBUG(this->node_->get_logger(), "NodeCanopenMaster activate end");
   }
@@ -318,15 +347,17 @@ public:
       throw MasterException("Cleanup: master is still active");
     }
     this->cleanup(true);
-    io_guard_.reset();
-    ctx_.reset();
-    poll_.reset();
-    loop_.reset();
-
-    exec_.reset();
-    timer_.reset();
-    ctrl_.reset();
+    // Reverse construction order: the timer and channels deregister from the context.
+    // Tasks still queued on loop_ (posted after a timeout) are neither run nor destroyed by
+    // Lely, so the master and drivers they capture never outlive chan_ and timer_.
     chan_.reset();
+    ctrl_.reset();
+    timer_.reset();
+    exec_.reset();
+    loop_.reset();
+    poll_.reset();
+    ctx_.reset();
+    io_guard_.reset();
     this->configured_.store(false);
     this->master_set_.store(false);
   }
@@ -389,4 +420,4 @@ public:
 }  // namespace node_interfaces
 }  // namespace ros2_canopen
 
-#endif
+#endif  // CANOPEN_CORE__NODE_CANOPEN_MASTER_HPP_

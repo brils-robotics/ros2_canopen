@@ -103,14 +103,16 @@ void LelyDriverBridge::OnState(canopen::NmtState state) noexcept
 void LelyDriverBridge::OnBoot(canopen::NmtState st, char es, const ::std::string & what) noexcept
 {
   FiberDriver::OnBoot(st, es, what);
+  std::unique_lock<std::mutex> lck(boot_mtex);
+  // Under boot_mtex, so wait_for_boot() sees booted and boot_done_ change together.
   if (es == 0)
   {
     booted.store(true);
   }
-  std::unique_lock<std::mutex> lck(boot_mtex);
   this->boot_state = st;
   this->boot_status = es;
   this->boot_what = what;
+  this->boot_done_ = true;
   boot_cond.notify_all();
 }
 
@@ -189,6 +191,13 @@ void LelyDriverBridge::OnRpdoWrite(uint16_t idx, uint8_t subidx) noexcept
       std::memcpy(&data, &sub->getVal<CO_DEFTYPE_INTEGER32>(), 4);
       break;
     }
+    case CO_DEFTYPE_REAL32:
+    {
+      std::scoped_lock<std::mutex> lck(this->dictionary_mutex_);
+      sub->setVal<CO_DEFTYPE_REAL32>((float)rpdo_mapped[idx][subidx]);
+      std::memcpy(&data, &sub->getVal<CO_DEFTYPE_REAL32>(), 4);
+      break;
+    }
     default:
       std::cerr << "Unsupported CO_DEFTYPE: " << std::hex << (unsigned int)co_def << std::endl;
       break;
@@ -237,40 +246,29 @@ std::future<bool> LelyDriverBridge::async_sdo_write(COData data)
     switch (co_def)
     {
       case CO_DEFTYPE_BOOLEAN:
-      {
         this->submit_write<bool>(data);
         break;
-      }
       case CO_DEFTYPE_UNSIGNED8:
-      {
         this->submit_write<uint8_t>(data);
         break;
-      }
       case CO_DEFTYPE_INTEGER8:
-      {
         this->submit_write<int8_t>(data);
         break;
-      }
       case CO_DEFTYPE_UNSIGNED16:
-      {
         this->submit_write<uint16_t>(data);
         break;
-      }
       case CO_DEFTYPE_INTEGER16:
-      {
         this->submit_write<int16_t>(data);
         break;
-      }
       case CO_DEFTYPE_UNSIGNED32:
-      {
         this->submit_write<uint32_t>(data);
         break;
-      }
       case CO_DEFTYPE_INTEGER32:
-      {
         this->submit_write<int32_t>(data);
         break;
-      }
+      case CO_DEFTYPE_REAL32:
+        this->submit_write<float>(data);
+        break;
       default:
         std::cerr << "Unsupported CO_DEFTYPE: " << std::hex << (unsigned int)co_def << std::endl;
         break;
@@ -278,8 +276,8 @@ std::future<bool> LelyDriverBridge::async_sdo_write(COData data)
   }
   catch (lely::canopen::SdoError & e)
   {
-    this->sdo_read_data_promise->set_exception(lely::canopen::make_sdo_exception_ptr(
-      this->get_id(), data.index_, data.subindex_, e.code(), "AsyncUpload"));
+    this->sdo_write_data_promise->set_exception(lely::canopen::make_sdo_exception_ptr(
+      this->get_id(), data.index_, data.subindex_, e.code(), "AsyncDownload"));
     this->running = false;
     this->sdo_cond.notify_one();
   }
@@ -318,33 +316,35 @@ std::future<COData> LelyDriverBridge::async_sdo_read(COData data)
   uint8_t co_def = (uint8_t)sub->getType();
   try
   {
-    if (co_def == CO_DEFTYPE_BOOLEAN)
+    switch (co_def)
     {
-      this->submit_read<bool>(data);
-    }
-    if (co_def == CO_DEFTYPE_UNSIGNED8)
-    {
-      this->submit_read<uint8_t>(data);
-    }
-    if (co_def == CO_DEFTYPE_INTEGER8)
-    {
-      this->submit_read<int8_t>(data);
-    }
-    if (co_def == CO_DEFTYPE_UNSIGNED16)
-    {
-      this->submit_read<uint16_t>(data);
-    }
-    if (co_def == CO_DEFTYPE_INTEGER16)
-    {
-      this->submit_read<int16_t>(data);
-    }
-    if (co_def == CO_DEFTYPE_UNSIGNED32)
-    {
-      this->submit_read<uint32_t>(data);
-    }
-    if (co_def == CO_DEFTYPE_INTEGER32)
-    {
-      this->submit_read<int32_t>(data);
+      case CO_DEFTYPE_BOOLEAN:
+        this->submit_read<bool>(data);
+        break;
+      case CO_DEFTYPE_UNSIGNED8:
+        this->submit_read<uint8_t>(data);
+        break;
+      case CO_DEFTYPE_INTEGER8:
+        this->submit_read<int8_t>(data);
+        break;
+      case CO_DEFTYPE_UNSIGNED16:
+        this->submit_read<uint16_t>(data);
+        break;
+      case CO_DEFTYPE_INTEGER16:
+        this->submit_read<int16_t>(data);
+        break;
+      case CO_DEFTYPE_UNSIGNED32:
+        this->submit_read<uint32_t>(data);
+        break;
+      case CO_DEFTYPE_INTEGER32:
+        this->submit_read<int32_t>(data);
+        break;
+      case CO_DEFTYPE_REAL32:
+        this->submit_read<float>(data);
+        break;
+      default:
+        std::cerr << "Unsupported CO_DEFTYPE: " << std::hex << (unsigned int)co_def << std::endl;
+        break;
     }
   }
   catch (lely::canopen::SdoError & e)

@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>canopen_tests</name>
-  <version>0.3.2</version>
+  <version>0.3.4</version>
   <description>Package with tests for ros2_canopen</description>
   <maintainer email="cmh@ipa.fraunhofer.de">Christoph Hellmann Santos</maintainer>
   <license>Apache-2.0</license>
@@ -27,6 +27,9 @@
   <exec_depend>canopen_ros2_controllers</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
+  <test_depend>canopen_utils</test_depend>
+  <test_depend>control_msgs</test_depend>
+  <test_depend>launch_testing_ament_cmake</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

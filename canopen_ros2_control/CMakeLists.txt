@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.10)
 project(canopen_ros2_control)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -31,16 +31,12 @@ target_compile_options(canopen_ros2_control PUBLIC -fPIC -Wl,--no-undefined)
 
 target_include_directories(canopen_ros2_control PUBLIC include)
 target_link_libraries(canopen_ros2_control PUBLIC
-  canopen_402_driver::cia402_driver
   canopen_402_driver::lely_motion_controller_bridge
-  canopen_402_driver::lifecycle_cia402_driver
   canopen_402_driver::node_canopen_cia402_driver
   canopen_core::device_container
   canopen_core::node_canopen_driver
   canopen_core::node_canopen_master
-  canopen_proxy_driver::lifecycle_proxy_driver
   canopen_proxy_driver::node_canopen_proxy_driver
-  canopen_proxy_driver::proxy_driver
   hardware_interface::hardware_interface
   hardware_interface::mock_components
   pluginlib::pluginlib
@@ -69,16 +65,28 @@ install(
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_robot_system_channel test/test_robot_system_channel.cpp)
+  target_link_libraries(test_robot_system_channel canopen_ros2_control)
+
   find_package(ament_cmake_gmock REQUIRED)
   find_package(ros2_control_test_assets REQUIRED)
 
-  ament_add_gmock(test_canopen_system test/test_canopen_system.cpp)
+  foreach(test test_canopen_system test_cia402_system test_robot_system)
+    ament_add_gmock(${test} test/${test}.cpp)
+    target_link_libraries(${test}
+      hardware_interface::hardware_interface
+      ros2_control_test_assets::ros2_control_test_assets)
+  endforeach()
   target_include_directories(test_canopen_system PRIVATE include)
-  target_link_libraries(test_canopen_system
-    canopen_ros2_control
-    hardware_interface::hardware_interface
-    ros2_control_test_assets::ros2_control_test_assets
-  )
+  target_link_libraries(test_canopen_system canopen_ros2_control)
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_configure_failure test/test_configure_failure.cpp)
+  target_link_libraries(test_configure_failure canopen_ros2_control)
+
+  ament_add_gmock(test_canopen_data test/test_canopen_data.cpp)
+  target_link_libraries(test_canopen_data canopen_ros2_control)
 endif()
 
 ament_export_include_directories(
